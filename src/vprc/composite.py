@@ -353,7 +353,9 @@ def composite_corrections(
     Returns:
         xarray Dataset with:
         - correction_db: Composite VPR correction (dB), NaN where no coverage
-        - weight_sum: Total weight at each point (for QC)
+        - weight_sum: Total weight at each point (for QC); zero where a
+          tapered weight vanishes at exactly max range but the cell still
+          has a correction
         - n_radars: Number of radars contributing at each point
     """
     # Handle empty radar list gracefully (no precipitation scenario)
@@ -372,6 +374,7 @@ def composite_corrections(
     # Compute weights for each radar at each grid point
     weights = np.zeros((n_radars, ny, nx))
     corrections = np.zeros((n_radars, ny, nx))
+    in_range = np.zeros((n_radars, ny, nx), dtype=bool)
 
     for i, radar in enumerate(radars):
         # Interpolate this radar's correction to the grid
@@ -385,24 +388,35 @@ def composite_corrections(
         )
 
         # Zero weight beyond max range
-        w[distances[i] > max_range_km * 1000] = 0.0
+        in_range[i] = distances[i] <= max_range_km * 1000
+        w[~in_range[i]] = 0.0
 
         # Zero weight if quality weight is zero (unusable profile)
         if quality_weights[i] <= 0:
             w[:] = 0.0
+            in_range[i] = False
 
         weights[i] = w
 
     # Weighted average
     weight_sum = np.sum(weights, axis=0)
-    n_contributing = np.sum(weights > 0, axis=0)
+
+    # A tapered weight such as inverse_distance_weight() vanishes at exactly
+    # max range, which would leave covered cells empty. Blend the in-range
+    # radars by quality there: in practice the only radar reaching the cell.
+    edge = (weight_sum == 0) & in_range.any(axis=0)
+    blend_weights = np.where(
+        edge, in_range * quality_weights[:, np.newaxis, np.newaxis], weights
+    )
+    blend_sum = np.sum(blend_weights, axis=0)
+    n_contributing = np.sum(blend_weights > 0, axis=0)
 
     # Avoid division by zero
     with np.errstate(invalid="ignore", divide="ignore"):
-        composite = np.sum(weights * corrections, axis=0) / weight_sum
+        composite = np.sum(blend_weights * corrections, axis=0) / blend_sum
 
     # Set no-coverage areas to NaN
-    composite[weight_sum == 0] = np.nan
+    composite[blend_sum == 0] = np.nan
 
     # Build output Dataset
     ds = xr.Dataset(

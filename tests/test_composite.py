@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 import xarray as xr
-from pyproj import CRS
+from pyproj import CRS, Transformer
 
 from vprc import average_corrections, process_vvp
 from vprc.composite import (
@@ -282,6 +282,26 @@ class TestCompositeCorrections:
 
         # All should be NaN since only radar has zero quality
         assert np.isnan(result["correction_db"].values).all()
+
+    def test_exactly_at_max_range_uses_the_radar(self):
+        """The tapered weight is zero at max range, but the cell is covered."""
+        radars = [
+            RadarCorrection(
+                "KAN", *RADAR_COORDS["KAN"], _create_mock_correction(2.5), 1.0
+            ),
+        ]
+        # Place the cell exactly max range east of the radar.
+        kan_x, kan_y = Transformer.from_crs(4326, 3067, always_xy=True).transform(
+            RADAR_COORDS["KAN"][1], RADAR_COORDS["KAN"][0]
+        )
+        grid = _point_grid(kan_x + 250_000.0, kan_y)
+        assert compute_radar_distances(grid, radars)[0, 0, 0] == 250_000.0
+
+        result = composite_corrections(radars, grid, max_range_km=250)
+
+        assert result["correction_db"].item() == pytest.approx(2.5)
+        assert int(result["n_radars"].item()) == 1
+        assert result["weight_sum"].item() == 0.0
 
     def test_beyond_max_range_is_nan(self):
         """Grid points beyond max range get NaN."""
