@@ -12,6 +12,12 @@
 #   100, 300, 500, ... m ASL, so this is normally (100 - antenna) mod 200.
 #   Profiles start at this level even when the file lacks it.
 # - beamwidth_deg: One-way half-power beamwidth (degrees) [optional]
+# - lowest_elevation_deg: Lowest elevation angle (degrees) of the volume scan
+#   that the corrected pseudo-CAPPI products are made from [optional]. The
+#   CAPPI correction follows this beam where it is above the CAPPI height. The
+#   VVP header angles are those of the VVP task (0.7 1.5 3.0 since 2025) and
+#   are used only if this is missing. Values checked against the angles of
+#   single-radar-products-finland's 600 m CAPPIs on 2026-12-02.
 # - latitude: WGS84 latitude (degrees)
 # - longitude: WGS84 longitude (degrees)
 # - max_range_km: Maximum usable range for compositing (km)
@@ -28,6 +34,7 @@ default_grid_resolution_m = 1000
 # Radar geometry (antenna_height_m, lowest_level_offset_m) has no default.
 beamwidth_deg = 0.95
 horizon_angle_deg = 0.0
+lowest_elevation_deg = 0.3
 max_range_km = 250
 enabled = true  # Whether radar is active in network (for maintenance/decommissioning)
 
@@ -91,6 +98,7 @@ name = "KORPPOO"
 aliases = ["KOR"]  # Older header name, also the allprof_prodx2.pl match
 antenna_height_m = 61
 lowest_level_offset_m = 39
+lowest_elevation_deg = 0.5
 latitude = 60.128469
 longitude = 21.643379
 
@@ -106,6 +114,7 @@ name = "LUOSTO"
 antenna_height_m = 530
 lowest_level_offset_m = 170
 horizon_angle_deg = -0.1
+lowest_elevation_deg = 0.1
 latitude = 67.139096
 longitude = 26.896916
 

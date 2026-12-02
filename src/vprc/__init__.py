@@ -218,11 +218,6 @@ def process_vvp(
             bb_result=bright_band,
             is_precipitation=classification.usable_for_vpr,
             layer_top_height_m=layer_top,
-            min_elevation_deg=(
-                min(float(angle) for angle in ds.attrs["elevation_angles"])
-                if ds.attrs.get("elevation_angles")
-                else 0.5
-            ),
         )
 
     return ProcessedProfile(

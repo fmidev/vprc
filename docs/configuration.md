@@ -50,6 +50,14 @@ lowest_level_offset_m = 39
 - `horizon_angle_deg` (float): Lowest unblocked beam angle in degrees
   - Defined in `[defaults]` section
   - Can be overridden per-radar for terrain-blocked or below-horizontal coverage
+- `lowest_elevation_deg` (float): Lowest elevation angle in degrees of the
+  volume scan that the corrected pseudo-CAPPI products are made from
+  - Defined in `[defaults]` section (0.3); overridden for KOR (0.5) and LUO
+    (0.1), as in single-radar-products-finland's 600 m CAPPIs
+  - Beyond the range where this beam reaches the CAPPI height, the CAPPI
+    correction follows it. Without it, `compute_vpr_correction()` warns and
+    uses the lowest VVP header angle, which since 2025 is 0.7 degrees (the VVP
+    task's, not the volume's)
 - `max_range_km` (int): Maximum usable range for compositing
 - `enabled` (bool): Whether the radar is active in the network;
   `list_radar_codes()` returns only enabled radars unless called with
@@ -74,6 +82,7 @@ level. Files whose levels are not on the 200 m grid through that level raise
   as an older IRIS site name. A name may belong to only one radar.
 - `beamwidth_deg` (float): Override default beamwidth for this specific radar
 - `horizon_angle_deg` (float): Override the default terrain horizon
+- `lowest_elevation_deg` (float): Override the default lowest elevation
 - `latitude`, `longitude` (float): WGS84 radar location, required for
   compositing. `get_radar_coords()` returns `None` for a radar without them
   (currently KER).

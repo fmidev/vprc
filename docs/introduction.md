@@ -41,7 +41,7 @@ For `Precipitation` profiles, the algorithm attempts to locate the **Bright Band
 If a profile is usable, the algorithm calculates correction factors:
 
 1. **Interpolation**: The measured profile is interpolated to a high-resolution grid.
-2. **Beam Simulation**: For every range bin (1–250 km), the algorithm simulates the radar beam's height and cross-section (using the 4/3 Earth radius model and Gaussian beam pattern).
+2. **Beam Simulation**: For every range bin (1–250 km), the algorithm simulates the radar beam's height and cross-section (using the 4/3 Earth radius model and Gaussian beam pattern). For a CAPPI, the beam is the one at the CAPPI height, or, where even the lowest scan is above it (pseudo-CAPPI), the lowest scan. That scan is the radar's `lowest_elevation_deg` (see [configuration](configuration.md)), the lowest elevation of the volume the corrected product is made from; the VVP header angles belong to the VVP task and no longer include it.
 3. **Convolution**: The interpolated profile is convolved with the simulated beam pattern to estimate what the radar *would* see at that range.
 4. **Factor Derivation**: The correction (dB) is the difference between the estimated ground-level reflectivity and the simulated beam measurement.
 

@@ -191,3 +191,10 @@ def test_fallback_and_observed_corrections_average(qpe, tmp_path):
     )
     assert "elevation" not in avg.corrections.dims
     assert list(avg.corrections["cappi_height"].values) == [600]
+
+
+@pytest.mark.parametrize(("radar", "elevation"), [("KAN", 0.3), ("LUO", 0.1)])
+def test_fallback_uses_the_products_lowest_elevation(qpe, radar, elevation):
+    """A climatology-only correction follows the pseudo-CAPPI's lowest scan."""
+    result = qpe["climatology_only"](radar, 1500.0)
+    assert result.corrections.attrs["min_elevation_deg"] == elevation

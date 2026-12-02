@@ -29,7 +29,6 @@ def test_correction_uses_above_antenna_freezing_level(freezing_asl):
         bb_result=result.bright_band,
         is_precipitation=result.usable_for_vpr,
         layer_top_height_m=result.classification.layers[0].top_height,
-        min_elevation_deg=result.dataset.attrs["elevation_angles"][0],
     )
     xr.testing.assert_allclose(correction.corrections, expected.corrections)
 
@@ -78,7 +77,57 @@ def _write_profile(
     return path
 
 
-def test_correction_uses_lowest_available_elevation(tmp_path):
+def test_correction_uses_configured_lowest_elevation(tmp_path):
+    """The product volume's lowest scan, not the VVP task's, sets the beam."""
+    path = _write_profile(tmp_path, [35, 30, 25, 20, 18, 16, 14, 12, 10, 8, 6, 4])
+
+    result = process_vvp(
+        path, antenna_height_m=0, lowest_level_offset_m=100, freezing_level_m=1000
+    )
+
+    assert result.dataset.attrs["elevation_angles"] == [0.7, 1.5, 3.0]
+    assert result.vpr_correction is not None
+    corrections = result.vpr_correction.corrections
+    assert corrections.attrs["min_elevation_deg"] == 0.3
+    # A 0.3 degree beam is lower at range, so in a profile decreasing with
+    # height it needs less correction than the 0.7 degree VVP scan would.
+    header_beam = compute_vpr_correction(
+        result.dataset,
+        freezing_level_m=1000,
+        bb_result=result.bright_band,
+        is_precipitation=result.usable_for_vpr,
+        layer_top_height_m=result.classification.layers[0].top_height,
+        min_elevation_deg=0.7,
+    )
+    far = {"range_km": 150, "cappi_height": 500}
+    assert float(corrections.cappi_correction_db.sel(far)) < float(
+        header_beam.corrections.cappi_correction_db.sel(far)
+    )
+
+
+def test_lowest_elevation_follows_radar_metadata(tmp_path):
+    path = _write_profile(tmp_path, [35, 30, 25, 20, 18, 16, 14, 12, 10, 8, 6, 4])
+
+    result = process_vvp(
+        path,
+        antenna_height_m=0,
+        lowest_level_offset_m=100,
+        freezing_level_m=1000,
+        lowest_elevation_deg=0.5,
+    )
+
+    assert result.vpr_correction is not None
+    assert result.vpr_correction.corrections.attrs["min_elevation_deg"] == 0.5
+
+
+def test_lowest_elevation_falls_back_to_vvp_header(tmp_path, monkeypatch, caplog):
+    config = _load_radar_defaults()
+    defaults = {
+        k: v for k, v in config["defaults"].items() if k != "lowest_elevation_deg"
+    }
+    monkeypatch.setattr(
+        "vprc.config._load_radar_defaults", lambda: {**config, "defaults": defaults}
+    )
     path = _write_profile(
         tmp_path,
         [35, 30, 25, 20, 18, 16, 14, 12, 10, 8, 6, 4],
@@ -91,6 +140,7 @@ def test_correction_uses_lowest_available_elevation(tmp_path):
 
     assert result.vpr_correction is not None
     assert result.vpr_correction.corrections.attrs["min_elevation_deg"] == 0.3
+    assert "no lowest_elevation_deg" in caplog.text
 
 
 def test_surface_bright_band_reaches_correction_pipeline(tmp_path):

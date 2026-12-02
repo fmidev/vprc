@@ -14,6 +14,7 @@ Algorithm overview:
     5. Correction = 10*log10(Z_ground / Z_observed)
 """
 
+import logging
 from dataclasses import dataclass
 
 # Import for type annotation only
@@ -34,6 +35,7 @@ from .constants import (
     DEFAULT_CAPPI_HEIGHTS_M,
     DEFAULT_HORIZON_ANGLE_DEG,
     DEFAULT_MAX_RANGE_KM,
+    DEFAULT_MIN_ELEVATION_DEG,
     DEFAULT_RANGE_STEP_KM,
     EARTH_RADIUS_M,
     FINE_GRID_RESOLUTION_M,
@@ -42,6 +44,8 @@ from .constants import (
     MDS,
     MIN_CORRECTION_THRESHOLD_DB,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .bright_band import BrightBandResult
@@ -687,13 +691,46 @@ def cap_bb_peak_amplitude(
     return ds
 
 
+def _lowest_elevation(ds: xr.Dataset) -> float:
+    """Return the pseudo-CAPPI's lowest elevation for a profile dataset.
+
+    The correction must follow the beam of the corrected product. The radar
+    configuration (``lowest_elevation_deg``) describes the product's volume
+    scan; the VVP header only lists the angles of the VVP task. Legacy
+    pystycappi.pl took the first header angle ($angle1), which matched the
+    volume while the VVP task included the lowest scan (0.3 0.7 1.5 3.0 on
+    most radars). Since 2025 the headers list 0.7 1.5 3.0, while the 600 m
+    pseudo-CAPPI still uses 0.3 degrees, so the header would place the beam
+    up to a kilometre too high at 150 km and over-correct.
+    """
+    configured = ds.attrs.get("lowest_elevation_deg")
+    if configured is not None:
+        return float(configured)
+    header_angles = ds.attrs.get("elevation_angles")
+    if header_angles:
+        lowest = min(float(angle) for angle in header_angles)
+        logger.warning(
+            "Radar %s has no lowest_elevation_deg; using the lowest VVP header "
+            "angle %.1f deg, which may not be the corrected product's",
+            ds.attrs.get("radar", "unknown"),
+            lowest,
+        )
+        return lowest
+    logger.warning(
+        "Radar %s has no lowest_elevation_deg or VVP angles; using %.1f deg",
+        ds.attrs.get("radar", "unknown"),
+        DEFAULT_MIN_ELEVATION_DEG,
+    )
+    return DEFAULT_MIN_ELEVATION_DEG
+
+
 def compute_vpr_correction(
     ds: xr.Dataset,
     cappi_heights_m: tuple[int, ...] | None = None,
     elevation_angles_deg: tuple[float, ...] | None = None,
     max_range_km: int = DEFAULT_MAX_RANGE_KM,
     range_step_km: int = DEFAULT_RANGE_STEP_KM,
-    min_elevation_deg: float = 0.5,
+    min_elevation_deg: float | None = None,
     beamwidth_deg: float | None = None,
     freezing_level_m: float | None = None,
     include_clim: bool = True,
@@ -720,7 +757,12 @@ def compute_vpr_correction(
             Pass empty tuple () to disable elevation-based corrections.
         max_range_km: Maximum range for corrections (default 250 km)
         range_step_km: Range step size (default 1 km)
-        min_elevation_deg: Minimum elevation angle for pseudo-CAPPI
+        min_elevation_deg: Lowest elevation (degrees) of the volume scan the
+            corrected pseudo-CAPPI is made from; beyond the range where that
+            beam reaches the CAPPI height, the correction follows it. If None,
+            reads ds.attrs['lowest_elevation_deg'] (radar configuration), then
+            the lowest VVP header angle, then uses 0.5 degrees, with a warning
+            for both fallbacks.
         beamwidth_deg: Radar beamwidth (degrees). If None, reads from
             ds.attrs['beamwidth_deg'] or uses default.
         freezing_level_m: Freezing level for climatological profile (m above antenna).
@@ -774,6 +816,8 @@ def compute_vpr_correction(
         beamwidth_deg = ds.attrs.get("beamwidth_deg", DEFAULT_BEAMWIDTH_DEG)
     if horizon_angle_deg is None:
         horizon_angle_deg = ds.attrs.get("horizon_angle_deg", DEFAULT_HORIZON_ANGLE_DEG)
+    if min_elevation_deg is None:
+        min_elevation_deg = _lowest_elevation(ds)
 
     antenna_height_m = ds.attrs.get("antenna_height_m", 0)
 

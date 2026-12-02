@@ -408,6 +408,8 @@ def read_vvp(filepath: Path | str, radar_metadata: dict | None = None) -> xr.Dat
                        - lowest_level_offset_m: Lowest profile level above the
                          antenna (meters); override together with antenna_height_m
                        - beamwidth_deg: One-way half-power beamwidth (degrees)
+                       - lowest_elevation_deg: Lowest elevation of the corrected
+                         product's volume scan (degrees)
                        - freezing_level_m: Freezing level in meters ASL (from NWP)
                          * None: Unknown (not yet retrieved from NWP data)
                          * 0 or negative: No freezing layer → normalized to 0

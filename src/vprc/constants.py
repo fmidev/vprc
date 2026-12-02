@@ -70,6 +70,11 @@ BEAM_SUPPORT_WIDTHS = 1.5
 # Most legacy radars use 0 degrees (Luosto uses -0.1 degrees).
 DEFAULT_HORIZON_ANGLE_DEG = 0.0
 
+# Lowest elevation (degrees) assumed for the pseudo-CAPPI correction when
+# neither the call, the radar configuration (lowest_elevation_deg) nor the VVP
+# header gives one.
+DEFAULT_MIN_ELEVATION_DEG = 0.5
+
 # Ellipsoid radius at latitude 60 degrees used by pystycappi.pl ($maan_sade).
 EARTH_RADIUS_M = 6362000.0
 

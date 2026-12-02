@@ -78,7 +78,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from vprc import average_corrections, process_vvp
 from vprc.climatology import generate_climatological_profile
 from vprc.composite import CompositeGrid, RadarCorrection, composite_corrections
-from vprc.config import get_radar_coords, get_radar_metadata
+from vprc.config import get_defaults, get_radar_coords, get_radar_metadata
 from vprc.vpr_correction import VPRCorrectionResult, compute_vpr_correction
 
 logger = logging.getLogger("qpe_accumulation")
@@ -420,7 +420,8 @@ def freezing_levels_asl(
 
 def climatology_only(radar: str, fl_asl: float) -> VPRCorrectionResult:
     """The DAG's climatology-only correction for a missing or failed profile."""
-    meta = radar_metadata(radar)
+    # get_radar_metadata() returns the radar section without [defaults].
+    meta = {**get_defaults(), **radar_metadata(radar)}
     fl = max(0.0, fl_asl - meta["antenna_height_m"])
     clim = generate_climatological_profile(
         freezing_level_m=fl, lowest_level_m=meta["lowest_level_offset_m"]
@@ -432,6 +433,17 @@ def climatology_only(radar: str, fl_asl: float) -> VPRCorrectionResult:
             "radar": radar,
             "antenna_height_m": meta["antenna_height_m"],
             "freezing_level_m": fl,
+            # The beam geometry of the corrected product, as read_vvp() sets
+            # it for observed profiles.
+            **{
+                key: meta[key]
+                for key in (
+                    "beamwidth_deg",
+                    "horizon_angle_deg",
+                    "lowest_elevation_deg",
+                )
+                if key in meta
+            },
         },
     )
     res = compute_vpr_correction(
@@ -445,12 +457,16 @@ def climatology_only(radar: str, fl_asl: float) -> VPRCorrectionResult:
     return res
 
 
+def _quiet_vprc() -> None:
+    """Silence per-profile processing logs in the worker processes."""
+    logging.getLogger("vprc").setLevel(logging.ERROR)
+
+
 def process_radar(
     args: tuple[Path, str, datetime, str, float, str | None],
 ) -> RadarState:
     """Process one radar at one time as the DAG does."""
     archive, subdir, t, radar, fl_asl, donor = args
-    logging.getLogger("vprc").setLevel(logging.ERROR)
     state = RadarState(t, radar, "observed", fl_asl, donor)
     path = (
         day_dir(archive, t, subdir) / "VVP_40" / radar / f"{ts(t)}_{radar}.VVP_40.txt"
@@ -569,7 +585,7 @@ def compute_corrections(
             raise click.ClickException(f"No VVP archive for {t:%Y-%m-%d}")
         for r, (fl, donor) in freezing_levels_asl(archive, subdir, t, radars).items():
             jobs.append((archive, subdir, t, r, fl, donor))
-    with ProcessPoolExecutor(workers) as pool:
+    with ProcessPoolExecutor(workers, initializer=_quiet_vprc) as pool:
         states = list(pool.map(process_radar, jobs, chunksize=8))
     logger.info("Processed %d profiles", len(states))
 
