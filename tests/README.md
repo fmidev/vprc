@@ -83,6 +83,7 @@ Each test file corresponds to a module in `src/vprc/`:
 | `test_composite.py` | `composite.py` | Distances, range interpolation, spatial weights and temporal-to-composite integration |
 | `test_io_export.py` | `io/geotiff.py` | COG layout, compression, CRS and value placement |
 | `test_create_composite.py` | `scripts/create_composite.py` | Processing errors versus valid climatology fallback |
+| `test_qpe_accumulation.py` | `scripts/qpe_accumulation.py` | Z-R/Z-S conversion, correction scaling of accumulations, phase recovery, grid alignment and one accumulation step |
 
 ## Test Data
 

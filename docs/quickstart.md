@@ -121,6 +121,13 @@ exits with an error for unreadable/corrupt inputs, files without a usable
 profile, missing radar coordinates, or processing failures. These failures must
 not be interpreted as valid no-precipitation products.
 
+`src/scripts/qpe_accumulation.py` and `src/scripts/qpe_report.py` evaluate the
+composite correction on FMI's operational precipitation accumulations: they
+fetch archived VVP profiles, the 600 m DBZH composite and the interpolated
+5-min accumulations, accumulate an event with and without correction, and
+compare the results with FMI's hourly gauges by range. Their docstrings
+describe the inputs, variants and usage.
+
 ## Airflow Integration
 
 ```python

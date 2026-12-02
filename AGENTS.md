@@ -13,7 +13,8 @@ package in containers from external Airflow workflows; DAGs do not belong here.
   temporal averaging and multi-radar compositing. Temporal averaging and
   compositing are separate API calls, not part of `process_vvp()`.
 - [src/vprc/io/](src/vprc/io/): VVP text parsing and GeoTIFF/COG export.
-- [src/scripts/](src/scripts/): composite creation and diagnostic scripts.
+- [src/scripts/](src/scripts/): composite creation, diagnostic and QPE
+  accumulation evaluation scripts.
 - [tests/](tests/): pytest modules and checked-in input/reference fixtures.
 - [pyproject.toml](pyproject.toml): dependencies, Hatch build and type-check
   configuration. Versioning uses hatch-vcs and Git metadata.
