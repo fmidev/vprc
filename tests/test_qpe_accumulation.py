@@ -166,3 +166,28 @@ def test_accumulate_chunk(qpe, tmp_path):
     assert res.valid_steps[1, 1] == 12
     assert res.echo_steps[0, 0] == 12
     assert math.isclose(res.corr_db_sum[1, 0], 20.0 * 16)
+
+
+def test_fallback_and_observed_corrections_average(qpe, tmp_path):
+    """A missing file's climatology fallback averages with observed profiles."""
+    from vprc import average_corrections
+
+    observed_t = datetime(2023, 8, 28, 10, 0)
+    missing_t = datetime(2023, 8, 28, 10, 15)
+    src = Path(__file__).parent / "data" / "202308281000_KAN.VVP_40.txt"
+    dest = tmp_path / "2023/08/28/VVP_40/KAN"
+    dest.mkdir(parents=True)
+    (dest / src.name).write_bytes(src.read_bytes())
+
+    observed = qpe["process_radar"]((tmp_path, "", observed_t, "KAN", 3000.0, None))
+    fallback = qpe["process_radar"]((tmp_path, "", missing_t, "KAN", 3000.0, None))
+
+    assert observed.source == "observed"
+    assert fallback.source == "clim_fallback"
+    avg = average_corrections(
+        [observed.correction, fallback.correction],
+        timestamps=[observed_t, missing_t],
+        weighting="legacy",
+    )
+    assert "elevation" not in avg.corrections.dims
+    assert list(avg.corrections["cappi_height"].values) == [600]

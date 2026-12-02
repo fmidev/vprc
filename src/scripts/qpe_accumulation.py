@@ -485,6 +485,9 @@ def process_radar(
     if result is None:
         result = climatology_only(radar, fl_asl)
         state.source = "clim_fallback"
+    # Elevation corrections need the VVP header's angles, which a fallback lacks;
+    # average_corrections() requires identical variables, and only CAPPIs are used.
+    result.corrections = result.corrections.drop_dims("elevation", errors="ignore")
     state.correction = result
     return state
 
