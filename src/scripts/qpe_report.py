@@ -14,8 +14,12 @@ robust part.
 Usage (from the repository root):
     uv run python src/scripts/qpe_report.py local/output/qpe/E1
 
-Writes ``gauges.csv`` (cached), ``stats.json`` and PNG figures into the event
-directory. Coastlines are drawn when pyshp and Natural Earth shapefiles
+Writes ``gauges.csv`` (cached), ``gauge_points.csv`` (gauges >= 1 mm with
+each variant's value), ``stats.json`` and PNG figures into the event
+directory. For each corrected interpolated variant, ``stats.json`` also gives
+the slope of the uncorrected radar/gauge ratio (dB) against the applied
+correction (dB) over the gauges: -1 if the correction explains the ratios, 0
+if it only adds scatter. Coastlines are drawn when pyshp and Natural Earth shapefiles
 (cartopy's cache) are available: ``uv run --with pyshp ...``.
 """
 
@@ -701,6 +705,25 @@ def main(event_dir: Path, gauges: bool) -> None:
                 "median_db": round(float(np.median(logs)), 2),
                 "spread_db": round(float(np.std(logs)), 2),
             }
+        # Does the applied correction explain the uncorrected radar/gauge
+        # ratios? A correct correction gives a slope of -1 (the ratio falls
+        # by as much as the correction adds); 0 means it adds only scatter.
+        uncorr = np.array([max(r["interp_uncorr"], 0.05) for r in good])
+        base = 10 * np.log10(uncorr / g)
+        for v in variants:
+            if v == "interp_uncorr" or not v.startswith("interp"):
+                continue
+            applied = 10 * np.log10(np.array([max(r[v], 0.05) for r in good]) / uncorr)
+            if len(good) >= 5 and np.std(applied) > 0:
+                slope = float(np.polyfit(applied, base, 1)[0])
+                stats["gauge_overall"][v]["slope_vs_correction"] = round(slope, 2)
+                stats["gauge_overall"][v]["r_vs_correction"] = round(
+                    float(np.corrcoef(applied, base)[0, 1]), 2
+                )
+        with (event_dir / "gauge_points.csv").open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(good[0]))
+            writer.writeheader()
+            writer.writerows(good)
     (event_dir / "stats.json").write_text(json.dumps(stats, indent=1))
     coast = coastlines()
     title = f"{name}: {start:%Y-%m-%d %H} - {end:%Y-%m-%d %H} UTC"
