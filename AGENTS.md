@@ -22,6 +22,28 @@ See [quickstart](docs/quickstart.md), [algorithm overview](docs/introduction.md)
 [configuration](docs/configuration.md), [test guide](tests/README.md) and
 [release guide](docs/releasing.md) for details rather than duplicating them here.
 
+## Deployment and dev.tutka
+
+The package is deployed by the Airflow DAG in
+`dev.tutka:/airflow/dev/dags/radar_vprc_composite/` (DAG file and `conf.toml`).
+Read it to check how the package is actually used, e.g. which `process_vvp()`
+arguments and radar metadata are passed and how exceptions are handled.
+
+With SSH access to `dev.tutka`, agents may also fetch development data there,
+such as raw VVP inputs and the archived outputs of the operational Perl chain
+under `/cephfs/radar-archive/raw/`. Copy only the files needed, keep them in
+the gitignored [local/](local/) directory, and check in only small fixtures
+under [tests/data/](tests/data/). Without access, ask the user for the data.
+
+DAGs and other integration tasks are developed in remote sessions on
+`dev.tutka`, with task handovers in both directions; that work follows the
+remote `/airflow/dev/AGENTS.md`. From a local session, treat `dev.tutka` as
+read-only: its checkout is shared, live on dev Airflow and committed to
+production, so make no changes there unless the user explicitly asks. When a
+change here affects the integration (API, exceptions, configuration, outputs
+or container image), state what the DAG side needs in a handover rather than
+editing the DAG.
+
 ## Setup and checks
 
 The environment is managed with [uv](https://docs.astral.sh/uv/) from
@@ -69,14 +91,23 @@ Without uv: `python -m pip install -e . --group dev` (pip 25.1+).
   are operationally proven and based on published research. They may be
   available in the gitignored [legacy/](legacy/) directory, alongside sample
   inputs/outputs. **Do not modify or delete anything in that directory.**
+- The method's paper (Koistinen and Pohjola 2014, cited in [README.md](README.md))
+  is an additional reference, especially for parts the Perl scripts do not
+  cover, such as the time-space ensemble, network compositing (Eqs. 8–9) and
+  operational correction limits. A local copy may exist as the gitignored
+  `koistinen_pohjola2014vpr.pdf` in the repository root. Where code and paper
+  differ, the operationally proven code is the stronger reference unless it is
+  clearly buggy or unintentional; point out the difference rather than silently
+  choosing one.
 - Reproduce the legacy algorithm's meaningful behavior, not its accidents. Where
   legacy behavior results from a bug (e.g. an undefined value read as 0, a
   copy-paste or loop-variable error), implement what is physically meaningful,
   explain the deviation in a code comment and cover it with a test. If intent is
   unclear and the choice changes results materially, ask rather than guess.
-- A fresh clone does not include the Perl source or [local/](local/) development
-  data/tools. Use checked-in tests and reference outputs; if a change needs the
-  missing Perl source to resolve algorithm intent, request it rather than guess.
+- A fresh clone does not include the Perl source, the paper or [local/](local/)
+  development data/tools. Use checked-in tests and reference outputs; if a
+  change needs the missing Perl source or paper to resolve algorithm intent,
+  request it rather than guess.
 - Implement the algorithm idiomatically rather than mirroring Perl structure.
   Prefer existing NumPy, xarray, SciPy and wradlib operations over hand-written
   numerical or radar algorithms. Reuse project helpers and constants before adding
