@@ -60,6 +60,7 @@ To prevent sudden jumps in the correction applied to operational products, insta
 For radar networks, individual radar corrections can be combined into a seamless composite product:
 
 * **Inverse Distance Weighting**: Corrections from multiple radars are blended using inverse distance weights scaled by each radar's correction quality weight, giving priority to the nearest radar with a reliable profile.
+* **CAPPI Height**: A composite blends the corrections of one CAPPI height, `cappi_height_m` of `composite_corrections()` (default 500 m above sea level). Match it to the product being corrected and compute it for every radar with `process_vvp(cappi_heights_m=...)`; a missing height is an error, not replaced by the nearest one.
 * **Cloud Optimized GeoTIFFs**: The composite corrections are exported as georeferenced raster files (COG format) for integration with operational radar products.
 * **Quality Metadata**: The composite includes information about the number of contributing radars and weight distribution at each grid point.
 

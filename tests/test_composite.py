@@ -195,6 +195,14 @@ class TestInterpolateCorrectionToGrid:
             [[102.5, 110.05]],
         )
 
+    def test_missing_cappi_height_raises(self):
+        """A neighbouring height is not silently used for the requested one."""
+        correction = _create_range_dependent_correction()
+        distances = np.array([[25_000.0]])
+
+        with pytest.raises(ValueError, match="CAPPI height 600 m"):
+            interpolate_correction_to_grid(correction, distances, cappi_height_m=600)
+
     def test_falls_back_to_instantaneous_correction(self):
         correction = _create_range_dependent_correction()
         correction.corrections = correction.corrections.drop_vars(
@@ -282,6 +290,24 @@ class TestCompositeCorrections:
 
         # All should be NaN since only radar has zero quality
         assert np.isnan(result["correction_db"].values).all()
+
+    def test_composites_requested_cappi_height(self):
+        correction = _create_range_dependent_correction()
+        radars = [RadarCorrection("KAN", *RADAR_COORDS["KAN"], correction, 1.0)]
+        kan_x, kan_y = Transformer.from_crs(4326, 3067, always_xy=True).transform(
+            RADAR_COORDS["KAN"][1], RADAR_COORDS["KAN"][0]
+        )
+        grid = _point_grid(kan_x + 100_000.0, kan_y)
+
+        low = composite_corrections(radars, grid)
+        high = composite_corrections(radars, grid, cappi_height_m=1000)
+
+        assert high["correction_db"].item() - low["correction_db"].item() == (
+            pytest.approx(100.0)
+        )
+        assert high.attrs["cappi_height_m"] == 1000
+        with pytest.raises(ValueError, match="CAPPI height 600 m"):
+            composite_corrections(radars, grid, cappi_height_m=600)
 
     def test_exactly_at_max_range_uses_the_radar(self):
         """The tapered weight is zero at max range, but the cell is covered."""

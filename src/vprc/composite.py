@@ -245,10 +245,13 @@ def interpolate_correction_to_grid(
         correction: VPR correction result
         distances_m: 2D array of distances from radar (m)
         correction_var: Name of correction variable to use
-        cappi_height_m: CAPPI height to use for corrections (m)
+        cappi_height_m: CAPPI height (m above sea level) to use for corrections
 
     Returns:
         2D array of correction values (dB)
+
+    Raises:
+        ValueError: If the correction was not computed for cappi_height_m.
     """
     corr_ds = correction.corrections
 
@@ -261,11 +264,14 @@ def interpolate_correction_to_grid(
     range_km = corr_ds["range_km"].values
     cappi_heights = corr_ds["cappi_height"].values
 
-    # Select the requested CAPPI height (or nearest)
-    if cappi_height_m in cappi_heights:
-        height_idx = np.where(cappi_heights == cappi_height_m)[0][0]
-    else:
-        height_idx = np.argmin(np.abs(cappi_heights - cappi_height_m))
+    # A neighbouring height would give a plausible but wrong correction for
+    # the product being corrected, so require the exact one.
+    if cappi_height_m not in cappi_heights:
+        raise ValueError(
+            f"No correction for CAPPI height {cappi_height_m} m; "
+            f"available: {cappi_heights.tolist()}"
+        )
+    height_idx = np.where(cappi_heights == cappi_height_m)[0][0]
 
     # Get 1D correction profile for this CAPPI height
     # Shape of corr_data: (n_range_bins, n_cappi_heights)
@@ -332,6 +338,7 @@ def composite_corrections(
     weight_func: WeightFunc = inverse_distance_weight,
     correction_var: str = "cappi_blended_correction_db",
     max_range_km: float = 250.0,
+    cappi_height_m: int = 500,
 ) -> xr.Dataset:
     """Create composite VPR correction grid from multiple radars.
 
@@ -349,6 +356,8 @@ def composite_corrections(
         weight_func: Function to compute weights from distances and quality
         correction_var: Name of correction variable to composite
         max_range_km: Maximum range to use corrections (km)
+        cappi_height_m: CAPPI height (m above sea level) of the corrections to
+            composite; every radar must have it, see process_vvp(cappi_heights_m)
 
     Returns:
         xarray Dataset with:
@@ -379,7 +388,7 @@ def composite_corrections(
     for i, radar in enumerate(radars):
         # Interpolate this radar's correction to the grid
         corrections[i] = interpolate_correction_to_grid(
-            radar.correction, distances[i], correction_var
+            radar.correction, distances[i], correction_var, cappi_height_m
         )
 
         # Compute weights (quality scaled by distance)
@@ -433,6 +442,7 @@ def composite_corrections(
             "crs": str(grid.crs),
             "crs_epsg": grid.crs.to_epsg(),
             "correction_variable": correction_var,
+            "cappi_height_m": cappi_height_m,
             "max_range_km": max_range_km,
             "radar_codes": [r.radar_code for r in radars],
             "empty_composite": False,
