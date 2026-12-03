@@ -184,8 +184,12 @@ def correction_factor(correction_db: np.ndarray, snow: np.ndarray) -> np.ndarray
     constant over the step. The rain exponent ignores the convective relation
     above 23.5 dBZ, which light stratiform events rarely reach.
     """
-    b = np.where(snow, ZS_B, ZR_B)
-    return 10.0 ** (correction_db / (10.0 * b))
+    # Python-float constants keep the input's dtype (float32 in accumulate_chunk).
+    return np.where(
+        snow,
+        10.0 ** (correction_db / (10.0 * ZS_B)),
+        10.0 ** (correction_db / (10.0 * ZR_B)),
+    )
 
 
 def recover_snow_mask(
@@ -211,14 +215,16 @@ def recover_snow_mask(
     log_rate = np.log(rate[valid])
     d_rain = np.abs(log_rate - np.log(rain_rate(dbz[valid])))
     d_snow = np.abs(log_rate - np.log(snow_rate(dbz[valid])))
-    vote = np.zeros(dbz.shape, dtype=np.int32)
+    vote = np.zeros(dbz.shape, dtype=np.int8)
     vote[valid] = np.where(d_snow < d_rain, 1, -1)
+    del log_rate, d_rain, d_snow
 
     ny, nx = dbz.shape
     by, bx = -(-ny // block), -(-nx // block)
-    padded = np.zeros((by * block, bx * block), dtype=np.int32)
+    padded = np.zeros((by * block, bx * block), dtype=np.int8)
     padded[:ny, :nx] = vote
-    sums = padded.reshape(by, block, bx, block).sum(axis=(1, 3))
+    sums = padded.reshape(by, block, bx, block).sum(axis=(1, 3), dtype=np.int32)
+    del padded
     known = sums != 0
     _, idx = distance_transform_edt(~known, return_indices=True)
     snow_blocks = (sums > 0)[idx[0], idx[1]]
@@ -326,8 +332,11 @@ def read_dbz(path: Path, window: Window) -> tuple[np.ndarray, np.ndarray]:
     with rasterio.open(path) as ds:
         raw = ds.read(1, window=window)
     nodata = raw == DBZ_NODATA
-    dbz = np.where(nodata | (raw == DBZ_UNDETECT), np.nan, raw * DBZ_GAIN + DBZ_OFFSET)
-    return dbz.astype(np.float32), nodata
+    dbz = raw.astype(np.float32)
+    dbz *= np.float32(DBZ_GAIN)
+    dbz += np.float32(DBZ_OFFSET)
+    dbz[nodata | (raw == DBZ_UNDETECT)] = np.nan
+    return dbz, nodata
 
 
 def read_accrate(path: Path, window: Window) -> np.ndarray:
@@ -669,17 +678,16 @@ class ChunkResult:
 
 
 def accumulate_chunk(job: ChunkJob) -> ChunkResult:
-    shape = job.grid.shape
-    # A chunk holds at most an hour: float32 sums and int16 counts suffice and
-    # keep each worker near 1 GB.
-    acc = {v: np.zeros(shape, dtype=np.float32) for v in VARIANTS}
-    valid = np.zeros(shape, dtype=np.int16)
-    snow_n = np.zeros(shape, dtype=np.int16)
-    echo_n = np.zeros(shape, dtype=np.int16)
-    switched_n = np.zeros(shape, dtype=np.int16)
-    corr_sum = np.zeros(shape, dtype=np.float32)
+    # Each step is summed to 1 km at once, so a worker holds only one step's
+    # 250 m fields (float32) and 1 km sums: about 1.4 GB for the Finnish window,
+    # instead of 2.5 GB with full-resolution accumulators.
+    coarse = job.grid.coarse_shape
+    acc = {v: np.zeros(coarse) for v in VARIANTS}
+    counts = {
+        k: np.zeros(coarse) for k in ("valid", "snow", "echo", "switched", "corr")
+    }
     missing: list[str] = []
-    hours = STEP.total_seconds() / 3600.0
+    hours = np.float32(STEP.total_seconds() / 3600.0)
     for t in job.steps:
         p = dbz_path(job.dbz_dir, t)
         if p is None:
@@ -701,41 +709,42 @@ def accumulate_chunk(job: ChunkJob) -> ChunkResult:
             if np.isfinite(dbz).any():
                 missing.append(f"phase {ts(t)}")
                 continue
-            snow = np.zeros(shape, dtype=bool)
+            snow = np.zeros(dbz.shape, dtype=bool)
         if interp is None:
             missing.append(f"interp {ts(t)}")
             continue
 
         vvp_t = floor_to(t - STEP, VVP_STEP)
         inst_c, avg_c = (
-            to_fine(np.nan_to_num(c, nan=0.0)) for c in job.corrections[vvp_t]
+            to_fine(np.nan_to_num(c, nan=0.0).astype(np.float32))
+            for c in job.corrections[vvp_t]
         )
-        avg15_c = np.minimum(avg_c, OPERATIONAL_LIMIT_DB)
+        avg15_c = np.minimum(avg_c, np.float32(OPERATIONAL_LIMIT_DB))
         echo = np.isfinite(dbz)
-        ok = ~nodata & np.isfinite(interp)
-        valid += ok
-        echo_n += echo
-        snow_n += echo & snow
-        corr_sum += np.where(echo, avg_c, 0.0)
+        counts["valid"] += block_sum(~nodata & np.isfinite(interp))
+        counts["echo"] += block_sum(echo)
+        counts["snow"] += block_sum(echo & snow)
+        counts["corr"] += block_sum(np.where(echo, avg_c, np.float32(0.0)))
 
-        interp0 = np.nan_to_num(interp)
-        acc["interp_uncorr"] += interp0
-        acc["interp_inst"] += interp0 * correction_factor(inst_c, snow)
-        acc["interp_avg"] += interp0 * correction_factor(avg_c, snow)
-        acc["interp_avg15"] += interp0 * correction_factor(avg15_c, snow)
-        acc["snap_uncorr"] += precip_rate(dbz, snow) * hours
-        acc["snap_avg15"] += precip_rate(dbz + avg15_c, snow) * hours
+        interp0 = np.nan_to_num(interp, copy=False)
+        acc["interp_uncorr"] += block_sum(interp0)
+        acc["interp_inst"] += block_sum(interp0 * correction_factor(inst_c, snow))
+        acc["interp_avg"] += block_sum(interp0 * correction_factor(avg_c, snow))
+        acc["interp_avg15"] += block_sum(interp0 * correction_factor(avg15_c, snow))
+        del interp, interp0, inst_c
+        acc["snap_uncorr"] += block_sum(precip_rate(dbz, snow) * hours)
+        acc["snap_avg15"] += block_sum(precip_rate(dbz + avg15_c, snow) * hours)
         vpr_snow = snow & ~to_fine(job.ml_aloft[vvp_t])
-        switched_n += echo & snow & ~vpr_snow
-        acc["snap_vpr_uncorr"] += precip_rate(dbz, vpr_snow) * hours
-        acc["snap_vpr_avg15"] += precip_rate(dbz + avg15_c, vpr_snow) * hours
+        counts["switched"] += block_sum(echo & snow & ~vpr_snow)
+        acc["snap_vpr_uncorr"] += block_sum(precip_rate(dbz, vpr_snow) * hours)
+        acc["snap_vpr_avg15"] += block_sum(precip_rate(dbz + avg15_c, vpr_snow) * hours)
     return ChunkResult(
-        sums={v: block_sum(a) for v, a in acc.items()},
-        valid_steps=block_sum(valid),
-        snow_steps=block_sum(snow_n),
-        echo_steps=block_sum(echo_n),
-        vpr_switched_steps=block_sum(switched_n),
-        corr_db_sum=block_sum(corr_sum),
+        sums=acc,
+        valid_steps=counts["valid"],
+        snow_steps=counts["snow"],
+        echo_steps=counts["echo"],
+        vpr_switched_steps=counts["switched"],
+        corr_db_sum=counts["corr"],
         missing=missing,
     )
 
@@ -1000,7 +1009,11 @@ def fetch_vvp(start: datetime, end: datetime, dest: Path, host: str, root: str) 
     "--out", type=click.Path(path_type=Path), default=Path("local/output/qpe")
 )
 @click.option(
-    "--workers", type=int, default=min(6, os.cpu_count() or 1), show_default=True
+    "--workers",
+    type=int,
+    default=min(4, os.cpu_count() or 1),
+    show_default=True,
+    help="Worker processes; accumulation needs about 1.5 GB each.",
 )
 def run(
     name: str,
