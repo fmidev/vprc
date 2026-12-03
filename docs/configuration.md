@@ -44,7 +44,8 @@ lowest_level_offset_m = 39
 - `default_grid_resolution_m` (int): Composite grid resolution in meters
 
 **Shared defaults:**
-- `beamwidth_deg` (float): One-way half-power beamwidth in degrees
+- `beamwidth_deg` (float): One-way half-power beamwidth in degrees, the full
+  width between the -3 dB points as in ODIM `how/beamwV`
   - Defined in `[defaults]` section
   - Can be overridden per-radar
 - `horizon_angle_deg` (float): Lowest unblocked beam angle in degrees

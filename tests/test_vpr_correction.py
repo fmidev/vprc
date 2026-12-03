@@ -150,11 +150,24 @@ class TestComputeBeamWeight:
     """Tests for Gaussian beam weight calculation."""
 
     def test_two_way_weight(self):
-        """W = 10^(-0.6 (θ/θ_hp)^2): 1 at the centre, 10^-0.6 at θ_hp."""
-        assert compute_beam_weight(0.0, DEFAULT_BEAMWIDTH_DEG) == 1.0
-        assert compute_beam_weight(
-            DEFAULT_BEAMWIDTH_DEG, DEFAULT_BEAMWIDTH_DEG
-        ) == pytest.approx(10**-0.6)
+        """Two-way pattern of a beam whose one-way -3 dB full width is θ_3."""
+        theta_3 = DEFAULT_BEAMWIDTH_DEG
+        assert compute_beam_weight(0.0, theta_3) == 1.0
+        # One-way -3 dB point, half the full width: -6 dB two-way.
+        assert compute_beam_weight(theta_3 / 2, theta_3) == pytest.approx(10**-0.6)
+        # Two-way -3 dB full width is θ_3 / sqrt(2).
+        assert compute_beam_weight(theta_3 / 2**1.5, theta_3) == pytest.approx(10**-0.3)
+
+    def test_legacy_weight_models_twice_the_beamwidth(self):
+        """pystycappi.pl's 10**(-0.6 (θ/0.95)**2) is the 1.9° beam's pattern."""
+        theta = np.linspace(0, 1.5, 7)
+        legacy = 10 ** (-0.6 * (theta / DEFAULT_BEAMWIDTH_DEG) ** 2)
+        np.testing.assert_allclose(
+            compute_beam_weight(theta, 2 * DEFAULT_BEAMWIDTH_DEG), legacy
+        )
+        assert compute_beam_weight(DEFAULT_BEAMWIDTH_DEG, DEFAULT_BEAMWIDTH_DEG) < (
+            10**-2.3
+        )
 
 
 class TestConvolveBeamWithProfile:
@@ -183,7 +196,7 @@ class TestConvolveBeamWithProfile:
         # Legacy sums indices int(lower/25)-1 through int(upper/25), inclusive.
         slices = np.arange(-11, 11) * 25
         angles = np.rad2deg(np.arctan2(np.abs(slices), 100000))
-        weights = 10 ** (-0.6 * (angles / 0.95) ** 2)
+        weights = 10 ** (-0.6 * (2 * angles / 0.95) ** 2)
         expected = 100 * weights[slices >= 0].sum() / weights.sum()
         assert actual == pytest.approx(expected)
         assert actual < 60
@@ -207,16 +220,21 @@ class TestComputeCorrectionForRange:
         )
 
         # Beam sees less Z than ground: positive correction. A uniform
-        # profile gives about +0.9 dB from horizon attenuation alone.
-        assert corr == pytest.approx(3.29, abs=0.01)
+        # profile gives about +0.14 dB from horizon attenuation alone.
+        assert corr == pytest.approx(2.25, abs=0.01)
 
-    def test_uniform_profile_has_legacy_horizon_attenuation(self):
+    def test_uniform_profile_has_horizon_attenuation(self):
         heights = np.arange(0, 15000, 25)
-        corr, _ = compute_correction_for_range(
-            heights, np.full(len(heights), 100.0), 100.0, 100, 0.5, 174
+        uniform = np.full(len(heights), 100.0)
+        corr, _ = compute_correction_for_range(heights, uniform, 100.0, 100, 0.5, 174)
+        # About 3 % of the two-way weight lies below the 0° horizon when the
+        # axis is 0.5° above it (1.75 standard deviations of the pattern).
+        assert corr == pytest.approx(0.14, abs=0.01)
+        legacy_beam, _ = compute_correction_for_range(
+            heights, uniform, 100.0, 100, 0.5, 174, 2 * DEFAULT_BEAMWIDTH_DEG
         )
         # Unchanged pystycappi.pl prints 0.9 dB (one decimal place).
-        assert corr == pytest.approx(0.9, abs=0.05)
+        assert legacy_beam == pytest.approx(0.9, abs=0.05)
 
     def test_no_echo_retains_previous_correction(self):
         heights = np.arange(0, 15000, 25)

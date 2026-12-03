@@ -27,9 +27,14 @@ from vprc import (
     get_radar_metadata,
     process_vvp,
 )
-from vprc.constants import MAX_CORRECTION_DB, MDS, MIN_SAMPLES
+from vprc.constants import DEFAULT_BEAMWIDTH_DEG, MAX_CORRECTION_DB, MDS, MIN_SAMPLES
 
 from .legacy_parser import parse_legacy_profile
+
+# pystycappi.pl's beam weight equals vprc's for twice the beamwidth (a
+# deliberate deviation, see compute_beam_weight); compare the rest of the
+# correction calculation with the legacy beam.
+LEGACY_EQUIVALENT_BEAMWIDTH_DEG = 2 * DEFAULT_BEAMWIDTH_DEG
 
 # Paths to test data
 DATA_DIR = Path(__file__).parent / "data"
@@ -82,6 +87,7 @@ def python_profile(processed_result, legacy_cor, expected_profile):
         is_precipitation=header.precip_code > 0,
         layer_top_height_m=footer.top_height,
         horizon_angle_deg=0,
+        beamwidth_deg=LEGACY_EQUIVALENT_BEAMWIDTH_DEG,
         bb_result=processed_result.bright_band,
     )
     return replace(processed_result, vpr_correction=correction)
@@ -365,6 +371,7 @@ def _assert_cappi_corrections_match_legacy(result, stem, cappi_heights=(500, 100
         is_precipitation=result.classification.usable_for_vpr,
         layer_top_height_m=layer.top_height,
         horizon_angle_deg=0,
+        beamwidth_deg=LEGACY_EQUIVALENT_BEAMWIDTH_DEG,
         bb_result=result.bright_band,
     ).corrections
     products = [("cappi_clim_correction_db", "correction_klim_db")]

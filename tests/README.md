@@ -128,6 +128,12 @@ at every reference range. Its 0.051 dB tolerance accounts for the reference
 output's one-decimal rounding. Default elapsed-time weights are tested
 separately; they intentionally differ from legacy rank weights.
 
+The correction comparisons pass `beamwidth_deg` = 1.9°, twice the default:
+pystycappi.pl's beam weight divides by the full beamwidth where the two-way
+pattern needs the half-width, so its 0.95° beam equals vprc's 1.9° beam (a
+deliberate deviation, see `compute_beam_weight()`). Everything else in the
+correction calculation is compared with the legacy beam.
+
 Synthetic profiles must distinguish wind `sample_count` from reflectivity
 `zcount`, and raw `lin_dbz` from working `corrected_dbz`. Keeping those fields
 identical in every test hides important algorithm errors. Assert detection,

@@ -56,15 +56,17 @@ FINE_GRID_RESOLUTION_M = 25
 # Perl: $kerroksia = int(15000 / $kerrospaksuus)
 MAX_PROFILE_HEIGHT_M = 15000
 
-# Default one-way half-power beamwidth (degrees)
+# Default one-way half-power beamwidth (degrees), the full width between the
+# one-way -3 dB points, as ODIM how/beamwV.
 # Used for Gaussian beam weighting in VPR correction
 # Can be overridden per-radar in radar_defaults.toml
-# Perl variable: $puolentehonleveys
+# Perl variable: $puolentehonleveys (see compute_beam_weight for the deviation)
 DEFAULT_BEAMWIDTH_DEG = 0.95
 
-# Half extent of the beam volume, in one-way half-power beamwidths.
-# Perl: elevation +/- 1.5 * $puolentehonleveys
-BEAM_SUPPORT_WIDTHS = 1.5
+# Half extent of the beam volume, in half beamwidths (beamwidth_deg / 2), where
+# the two-way weight is -13.5 dB. Perl: elevation +/- 1.5 * $puolentehonleveys,
+# the same truncation of its (twice too wide) pattern.
+BEAM_SUPPORT_HALF_WIDTHS = 1.5
 
 # Angular terrain horizon; radar-specific metadata may override this.
 # Most legacy radars use 0 degrees (Luosto uses -0.1 degrees).

@@ -29,7 +29,7 @@ from .constants import (
     BB_PEAK_AMPLITUDE_CAP_DB,
     BB_SLOPE_HEIGHT_LIMIT_M,
     BB_SLOPE_THRESHOLD,
-    BEAM_SUPPORT_WIDTHS,
+    BEAM_SUPPORT_HALF_WIDTHS,
     CLIMATOLOGICAL_WEIGHT,
     DEFAULT_BEAMWIDTH_DEG,
     DEFAULT_CAPPI_HEIGHTS_M,
@@ -219,18 +219,28 @@ def compute_beam_weight(
 ) -> float | np.ndarray:
     """Compute two-way Gaussian beam power weight.
 
-    Based on Battan Eq. 9.4: W = 10^(-0.6 * (θ/θ_hp)^2)
-    where θ is the angular distance from beam center and θ_hp is
-    the one-way half-power beamwidth.
+    W = 10^(-0.6 (2θ/θ_3)^2), the two-way power pattern of a Gaussian beam,
+    where θ is the angular distance from the beam center and θ_3 the full
+    one-way half-power beamwidth. As 0.6 ≈ log10(4), W is 1/4 (-6 dB, the
+    one-way half-power point) at θ = θ_3/2.
+
+    Deliberate deviation from pystycappi.pl: its weight
+    10**(-0.6 * ($kulmaetaisyys / $puolentehonleveys)**2), citing Battan
+    Eq. 9.4, divides by the full one-way half-power beamwidth (0.95°, as the
+    radars' vertical beamwidths of 0.88-0.93°), where the formula needs the
+    half-width. It models a 1.9° beam, which reaches further into weaker echo
+    aloft and below the horizon; at a 0.3° lowest scan it raises corrections
+    beyond 100 km by 1.5-2.3 dB. Legacy weights and integration limits
+    (BEAM_SUPPORT_HALF_WIDTHS) equal these for twice the beamwidth.
 
     Args:
         angular_distance_deg: Angular distance(s) from beam center (degrees)
-        beamwidth_deg: One-way half-power beamwidth (degrees)
+        beamwidth_deg: Full one-way half-power beamwidth (degrees)
 
     Returns:
         Power weight in range [0, 1]
     """
-    return 10.0 ** (-0.6 * (angular_distance_deg / beamwidth_deg) ** 2)
+    return 10.0 ** (-0.6 * (2.0 * angular_distance_deg / beamwidth_deg) ** 2)
 
 
 def convolve_beam_with_profile(
@@ -275,10 +285,10 @@ def convolve_beam_with_profile(
         )
         beam_bounds_m = (
             compute_beam_height(
-                range_m, elevation - BEAM_SUPPORT_WIDTHS * beamwidth_deg, 0.0
+                range_m, elevation - BEAM_SUPPORT_HALF_WIDTHS * beamwidth_deg / 2, 0.0
             ),
             compute_beam_height(
-                range_m, elevation + BEAM_SUPPORT_WIDTHS * beamwidth_deg, 0.0
+                range_m, elevation + BEAM_SUPPORT_HALF_WIDTHS * beamwidth_deg / 2, 0.0
             ),
         )
 
@@ -345,8 +355,8 @@ def compute_correction_for_range(
     # Compute beam center height (relative to antenna for profile lookup)
     beam_height_asl = compute_beam_height(range_m, elevation_deg, antenna_height_m)
     beam_height_antenna = beam_height_asl - antenna_height_m
-    lower_angle = elevation_deg - BEAM_SUPPORT_WIDTHS * beamwidth_deg
-    upper_angle = elevation_deg + BEAM_SUPPORT_WIDTHS * beamwidth_deg
+    lower_angle = elevation_deg - BEAM_SUPPORT_HALF_WIDTHS * beamwidth_deg / 2
+    upper_angle = elevation_deg + BEAM_SUPPORT_HALF_WIDTHS * beamwidth_deg / 2
     lower_height = (
         compute_beam_height(range_m, lower_angle, antenna_height_m) - antenna_height_m
     )

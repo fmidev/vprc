@@ -11,7 +11,7 @@
 #   antenna (meters), the legacy $alintaso [required]. VVP levels are at
 #   100, 300, 500, ... m ASL, so this is normally (100 - antenna) mod 200.
 #   Profiles start at this level even when the file lacks it.
-# - beamwidth_deg: One-way half-power beamwidth (degrees) [optional]
+# - beamwidth_deg: One-way half-power beamwidth, full width as ODIM how/beamwV (degrees) [optional]
 # - lowest_elevation_deg: Lowest elevation angle (degrees) of the volume scan
 #   that the corrected pseudo-CAPPI products are made from [optional]. The
 #   CAPPI correction follows this beam where it is above the CAPPI height. The
